@@ -1,0 +1,126 @@
+
+trigger:
+- master
+
+pool:
+  name: Default
+
+variables:
+  solution: '**/*.sln'
+  buildPlatform: 'Any CPU'
+  buildConfiguration: 'Release'
+
+stages:
+- stage: Build
+  displayName: Build stage
+  jobs:  
+  - job: Build
+    displayName: Build
+    pool: 
+      name: Default
+    steps:
+    - task: NuGetToolInstaller@0
+
+    - task: NuGetCommand@2
+      inputs:
+        restoreSolution: '$(solution)'
+
+    - task: VSBuild@1
+      inputs:
+        solution: '$(solution)'
+        msbuildArgs: '/p:DeployOnBuild=true /p:WebPublishMethod=Package /p:PackageAsSingleFile=true /p:SkipInvalidConfigurations=true /p:PackageLocation="$(build.artifactStagingDirectory)"'
+        platform: '$(buildPlatform)'
+        configuration: '$(buildConfiguration)'
+
+    - task: CopyFiles@2
+      displayName: 'Copy Files'
+      inputs:
+        SourceFolder: '$(build.sourcesdirectory)'
+        Contents: '**/*.json'
+        TargetFolder: '$(build.artifactstagingdirectory)'
+
+    - task: PublishBuildArtifacts@1
+      displayName: 'Publish Artifact'
+      inputs:
+        PathtoPublish: '$(build.artifactstagingdirectory)'
+
+- stage: Dev
+  dependsOn: Build
+  displayName: Deploy to Dev
+  jobs:
+  - deployment: Deploy
+    displayName: Deploy to Dev
+    pool:
+      name: Default
+    environment: 'Dev'
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - task: DownloadBuildArtifacts@0
+            inputs:
+              buildType: 'current'
+              downloadType: 'single'
+              artifactName: 'drop'
+              downloadPath: '$(build.artifactstagingdirectory)'
+          
+
+          - script: |
+                if not exist "C:\deploy\PartsUnlimited" mkdir "C:\deploy\PartsUnlimited"
+                xcopy "$(build.artifactstagingdirectory)\drop\*" "C:\deploy\PartsUnlimited\" /E /Y
+            displayName: 'Local deploy to C:\deploy\PartsUnlimited'
+
+- stage: Stage
+  dependsOn: Dev
+  displayName: Deploy to Staging
+  jobs:
+  - deployment: Deploy
+    displayName: Deploy to Staging
+    pool:
+      name: Default
+    environment: 'Staging'
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - task: DownloadBuildArtifacts@0
+            inputs:
+              buildType: 'current'
+              downloadType: 'single'
+              artifactName: 'drop'
+              downloadPath: '$(build.artifactstagingdirectory)'
+
+          - script: |
+              if not exist "C:\deploy\PartsUnlimited\staging" mkdir "C:\deploy\PartsUnlimited\staging"
+              xcopy "$(build.artifactstagingdirectory)\drop\*" "C:\deploy\PartsUnlimited\staging\" /E /Y
+            displayName: 'Local deploy to Staging'
+
+
+- stage: Production
+  dependsOn: Stage
+  displayName: Deploy to Production
+  jobs:
+  - deployment: Deploy
+    displayName: Deploy to Production
+    pool:
+      name: Default
+    environment: 'Production'
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+
+          - task: DownloadBuildArtifacts@0
+            inputs:
+              buildType: 'current'
+              downloadType: 'single'
+              artifactName: 'drop'
+              downloadPath: '$(build.artifactstagingdirectory)'
+
+          - script: |
+              if not exist "C:\deploy\PartsUnlimited\staging" mkdir "C:\deploy\PartsUnlimited\staging"
+              xcopy "$(build.artifactstagingdirectory)\drop\*" "C:\deploy\PartsUnlimited\staging\" /E /Y
+            displayName: 'Local deploy to Production'
+
+
+          
